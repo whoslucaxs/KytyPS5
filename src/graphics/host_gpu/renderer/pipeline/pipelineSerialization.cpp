@@ -68,7 +68,7 @@ std::vector<uint8_t> StoreHeader(const GraphicContext& graphics) {
 		return {};
 	}
 	Writer header;
-	IoAll(header, stamp, SpirvProfile(graphics),
+	IoAll(header, stamp, SpirvProfile(graphics), ShaderRecompiler::IR::F16StoreClampEnabled(),
 	      graphics.GetPhysicalDeviceProperties().limits.maxComputeSharedMemorySize);
 	return std::move(header.bytes);
 }
