@@ -1244,6 +1244,7 @@ void RenderExecutor::ExecutePreparedDraw(CommandBuffer& buffer, const DrawCallIn
 		    {draw.index_count, draw.instance_count, emit.indirect.count}, &trace);
 	}
 	Common::DebugCounters::Add(Common::DebugCounters::Counter::Draws);
+	m_context.GetBufferCache().RecordPendingWrites();
 	Common::DebugCounters::Add(Common::DebugCounters::Counter::DrawInstances, draw.instance_count);
 
 	if (shader_write_stages) {

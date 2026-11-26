@@ -29,6 +29,14 @@ public:
 	void           Finish();
 	CommandBuffer& BeginCommand();
 	uint64_t       Submit(SubmitInfo submit = {});
+	// Records a small command buffer, submits it behind all submitted work and waits for it. The
+	// current command buffer stays open and the tick timeline does not advance. Its pool is not
+	// shared: call it only from the thread that records the current command buffer.
+	template <typename Record>
+	void SubmitDetached(Record&& record) {
+		record(BeginDetached());
+		EndDetached();
+	}
 	// Deferred callbacks can observe an externally owned drain, but cannot initiate shutdown:
 	// the priority runner cannot join itself.
 	void                      Shutdown();
@@ -40,6 +48,8 @@ public:
 	void                      DeferOperation(Common::UniqueFunction<void>&& operation);
 	void                      DeferPriorityOperation(Common::UniqueFunction<void>&& operation);
 	[[nodiscard]] bool        HasPendingPriorityOperations();
+	// True while an operation deferred at `tick` or later has not completed.
+	[[nodiscard]] bool        HasPriorityOperationsSince(uint64_t tick);
 	[[nodiscard]] static bool InDeferredOperation() noexcept;
 
 	[[nodiscard]] bool Active() const noexcept { return m_command.m_registers != nullptr; }
@@ -95,6 +105,8 @@ private:
 	};
 
 	void BeginNext();
+	vk::CommandBuffer BeginDetached();
+	void EndDetached();
 	void PriorityOperationsThread(std::stop_token stop);
 	void QueueOperation(Common::UniqueFunction<void>&& operation, bool priority);
 	void RunOperation(Common::UniqueFunction<void>&& operation);
@@ -112,6 +124,9 @@ private:
 	size_t m_gpu_work_next = 0;
 
 	MasterSemaphore              m_master;
+	vk::CommandPool              m_detached_pool    = nullptr;
+	vk::CommandBuffer            m_detached_command = nullptr;
+	vk::Fence                    m_detached_fence   = nullptr;
 	RenderContext&               m_context;
 	GraphicContext&              m_graphics;
 	CommandPool                  m_command_pool;

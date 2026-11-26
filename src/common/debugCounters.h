@@ -18,6 +18,7 @@ enum class Counter {
 	IndirectDraws,
 	Dispatches,
 	QueueSubmits,
+	SyncDetachedReadbacks,
 	GpuWaits, // CPU blocked on a GPU timeline semaphore.
 	GpuWaitNs,
 	GpuFaults, // Guest writes to GPU-tracked memory.
