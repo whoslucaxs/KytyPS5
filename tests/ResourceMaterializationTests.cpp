@@ -1399,6 +1399,72 @@ void TestUnreachedImageIgnoresSharedDescriptor(bool atomic64) {
         "reached atomic image accepted a format its width rejects");
 }
 
+// Direct R8_UINT storage descriptors keep their byte writes through emulation.
+void TestImageAtomicFormats() {
+  using namespace Libs::Graphics::ShaderRecompiler::IR;
+  using Libs::Graphics::Prospero::BufferFormat;
+  using Libs::Graphics::Prospero::TextureNumericClass;
+  for (const bool atomic64 : {false, true}) {
+    Program program;
+    program.stage = Libs::Graphics::ShaderType::Pixel;
+    program.srt_plan_complete = program.resource_tracking_complete = true;
+    program.user_data_count = 1u;
+    auto &entry = AddValueBlock(program);
+    DescriptorSource source;
+    source.dword_count = 8u;
+    source.dwords.fill(Value(0u));
+    source.dwords[0] = Value(0x100u);
+    source.dwords[1] = Value(&entry.AppendNewInst(ValueOpcode::GetUserData, {Value(ScalarReg(0u))}));
+    source.dwords[3] = Value(uint32_t(Libs::Graphics::Prospero::ImageType::kColor2D) << 28u);
+    program.descriptor_sources.push_back(source);
+    program.info.images.push_back({.source = 0u, .resource_class = ImageResourceClass::Storage,
+        .dimension = Libs::Graphics::ShaderRecompiler::Decoder::ImageDimension::Dim2D,
+        .read = true, .written = true, .atomic = true, .atomic64 = atomic64});
+    program.memory_info.push_back({.kind = ResourceKind::Image, .resource = 0u});
+    entry.AppendNewInst(atomic64 ? ValueOpcode::ImageAtomicUMax64 : ValueOpcode::ImageAtomicOr32,
+                        {Value(0u), Value(0u), Value(0u), Value(true)})
+        .SetFlags(MemoryFlags{.index = 0});
+    entry.terminator.kind = Libs::Graphics::ShaderRecompiler::CFG::TerminatorKind::Return;
+    auto plan = Extract(program);
+    const std::array accepted = atomic64
+        ? std::array{BufferFormat::k32_32UInt, BufferFormat::k32_32SInt, BufferFormat::k32_32Float}
+        : std::array{BufferFormat::k32UInt, BufferFormat::k32SInt, BufferFormat::k32Float};
+    for (const auto format : {BufferFormat::k8UInt, BufferFormat::k16UInt, BufferFormat::k32UInt,
+                              BufferFormat::k32Float, BufferFormat::k32_32UInt,
+                              BufferFormat::k32_32Float, BufferFormat::k8_8_8_8UNorm}) {
+      std::array<uint32_t, 1> data{uint32_t(format) << 20u};
+      const SrtRuntime runtime{.user_data = data};
+      ResourceSnapshot snapshot;
+      ResourceSpecialization specialization;
+      // A direct k8UInt T# keeps its descriptor for the emulated byte atomics.
+      const bool emulated = !atomic64 && format == BufferFormat::k8UInt;
+      const bool bound = emulated || std::ranges::find(accepted, format) != accepted.end();
+      const bool materialized = MaterializeResources(plan, runtime, snapshot, specialization);
+      if (!bound) {
+        Check(!materialized, "unsupported image atomic format was accepted");
+        continue;
+      }
+      Check(materialized &&
+                specialization.images[0].numeric_class == TextureNumericClass::Uint &&
+                specialization.images[0].dimension ==
+                    Libs::Graphics::ShaderRecompiler::Decoder::ImageDimension::Dim2D &&
+                snapshot.images[0].dwords[1] == data[0] &&
+                (specialization.images[0].conversion_format == BufferFormat::k8UInt) == emulated,
+            "image atomic format width was not applied");
+      if (!emulated) continue;
+      // The applied image binds as plain UInt storage that the emitter updates under a lock.
+      // The plan owns its values, so the program can take the specialization.
+      ApplyResourceSpecialization(program, specialization);
+      const auto &image = program.info.images[0];
+      Check(!image.atomic && image.read && image.written && EmulatesImageAtomics(image) &&
+                DescriptorBindingForImage(image).has_value() &&
+                ImageBindingResourceClass(*DescriptorBindingForImage(image)) ==
+                    ImageResourceClass::Storage,
+            "emulated 8-bit image atomics did not bind a plain storage view");
+    }
+  }
+}
+
 void TestIndirectImageSamplerClasses(bool mixed) {
   using namespace Libs::Graphics::ShaderRecompiler::IR;
   using Libs::Graphics::Prospero::BufferFormat;
@@ -1533,6 +1599,7 @@ int main() {
   TestStorageFillSwizzle();
   TestSignedStorageSpecialization();
   for (const bool atomic64 : {false, true}) TestUnreachedImageIgnoresSharedDescriptor(atomic64);
+  TestImageAtomicFormats();
   for (const bool mixed : {false, true}) TestIndirectImageSamplerClasses(mixed);
   TestShaderCacheRecords();
   std::puts("ResourceMaterializationTests: all cases passed");
