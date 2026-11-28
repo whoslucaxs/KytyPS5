@@ -6,6 +6,7 @@
 #include "common/fpEnv.h"
 #include "common/hostException.h"
 #include "common/logging/log.h"
+#include "common/pipelineCompilation.h"
 #include "common/singleton.h"
 #include "common/stringUtils.h"
 #include "common/threads.h"
@@ -14,6 +15,7 @@
 #include "libs/errno.h"
 #include "libs/libs.h"
 #include "loader/runtimeLinker.h"
+#include "loader/systemContent.h"
 
 #include <algorithm>
 #include <array>
@@ -27,6 +29,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -3834,6 +3837,31 @@ void KYTY_SYSV_ABI KernelSetThreadDtors(thread_dtors_func_t dtors) {
 }
 
 int KYTY_SYSV_ABI KernelUsleep(KernelUseconds microseconds) {
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
+	// The two one-second watchdog polls identified in issue #2557 for this title revision.
+	if (microseconds == 1000000u && Common::ScopedPipelineCompilation::Enabled()) {
+		const auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
+		if (caller == 0x90847c2d7ull || caller == 0x90847c450ull) {
+			static const bool supported_title = [] {
+				std::string title, version;
+				return Loader::SystemContentParamSfoGetString("TITLE_ID", &title) &&
+				       Loader::SystemContentParamSfoGetString("APP_VER", &version) &&
+				       title == "PPSA38500" && version == "01.002.001";
+			}();
+			if (supported_title) {
+				const auto before = Common::ScopedPipelineCompilation::SlowCompletions();
+				SleepNanoInSlices(NANOS_PER_SEC);
+				if (Common::ScopedPipelineCompilation::Active() ||
+				    Common::ScopedPipelineCompilation::SlowCompletions() != before) {
+					Log::WriteToConsoleAndLog("GTA VI: extending watchdog poll during Vulkan pipeline compilation\n");
+					// The watchdog re-arms when this poll takes more than two seconds.
+					SleepNanoInSlices(1150000000ull);
+				}
+				return OK;
+			}
+		}
+	}
+#endif
 	SleepNanoInSlices(uint64_t {microseconds} * 1000u);
 	return OK;
 }
