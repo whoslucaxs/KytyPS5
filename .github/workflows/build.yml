@@ -47,33 +47,20 @@ jobs:
           Join-Path $env:VCINSTALLDIR "Tools\Llvm\x64\bin" |
             Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Locate vcpkg
-        id: vcpkg
+      - name: Install Khronos glslang binary
         shell: pwsh
         run: |
-          $vcpkgRoot = Split-Path (Get-Command vcpkg).Source
-          $portHash = (Get-FileHash "$vcpkgRoot\ports\glslang\vcpkg.json" -Algorithm SHA256).Hash
-          "root=$vcpkgRoot" |
-            Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "port_hash=$($portHash.ToLowerInvariant())" |
-            Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-
-      - name: Cache glslang
-        id: glslang_cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.vcpkg.outputs.root }}\installed\x64-windows
-          key: glslang-${{ runner.os }}-${{ runner.arch }}-${{ steps.vcpkg.outputs.port_hash }}-tools-opt
-
-      - name: Install glslang
-        shell: pwsh
-        run: |
-          $vcpkgRoot = "${{ steps.vcpkg.outputs.root }}"
-          if ("${{ steps.glslang_cache.outputs.cache-hit }}" -ne "true") {
-            vcpkg install glslang[tools,opt]:x64-windows
-          }
-          "$vcpkgRoot\installed\x64-windows\tools\glslang" |
-            Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $archive = Join-Path $env:RUNNER_TEMP 'glslang.zip'
+          $dest = Join-Path $env:RUNNER_TEMP 'glslang'
+          gh release download 16.6.0 --repo KhronosGroup/glslang --pattern 'glslang-16.6.0-windows-x86_64-release.zip' --output $archive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive -LiteralPath $archive -DestinationPath $dest
+          $bin = Get-ChildItem -Path $dest -Recurse -Filter glslangValidator.exe | Select-Object -First 1
+          if (!$bin) { $bin = Get-ChildItem -Path $dest -Recurse -Filter glslang.exe | Select-Object -First 1 }
+          if (!$bin) { throw 'glslang executable missing from release archive' }
+          $bin.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Install Qt 6.10.3
         uses: jurplel/install-qt-action@v4
