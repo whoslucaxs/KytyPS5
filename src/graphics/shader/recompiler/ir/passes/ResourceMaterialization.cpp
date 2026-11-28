@@ -742,8 +742,10 @@ bool MaterializeIndirectDescriptor(const ResourcePlan& program, uint32_t source_
 			count = table_size >= first + 4u
 			    ? std::min((table_size - first - 4u) / step + 1u, domain)
 			    : 0u;
-			const uint64_t row_limit = validate_buffer_keys != nullptr && indirect.table_scalar
-			    ? MaxIndirectScalarTableRows : MaxIndirectDescriptorProbes;
+			const bool store_table = validate_buffer_keys != nullptr && indirect.table_scalar &&
+			    program.info.buffers[resource_index].written && !indirect.indexed &&
+			    indirect.table_offset == 0u && indirect.table_immediate == 0u;
+			const uint64_t row_limit = store_table ? MaxIndirectScalarTableRows : MaxIndirectDescriptorProbes;
 			const bool too_many = count * child_count > row_limit;
 			// Keep a bounded buffer's complete GPU-selectable table whenever it fits.
 			use_selector = buffer_selector && too_many;
