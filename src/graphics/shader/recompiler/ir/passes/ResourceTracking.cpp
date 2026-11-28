@@ -890,15 +890,19 @@ private:
 				    ? NativeDescriptorSource(handle.Arg(i), base_reg + i, pc) : handle.Arg(i);
 				descriptor.dwords[i] = LowerDescriptorValue(value, use, values);
 			}
-			// #2557 traced these two sampler uses to the initialization before a scalar spill.
+			// #2557 traced these sampler uses to the initialization before a scalar spill.
 			// Match the shader and surviving descriptor words before trying the recovered values.
 			if (sampler && m_program.stage == ShaderType::Compute &&
-			    m_program.shader_hash == 0xd1b59da44e635f9dull &&
-			    (pc == 0xb7fcu || pc == 0xc1d4u) &&
 			    descriptor.dwords[2].Resolve() == Value(0x0a500000u) &&
 			    descriptor.dwords[3].Resolve() == Value(0u)) {
+				const bool first_shader = m_program.shader_hash == 0xd1b59da44e635f9dull &&
+				                          (pc == 0xb7fcu || pc == 0xc1d4u);
+				const bool second_shader = m_program.shader_hash == 0xa89d2f2d21add71dull &&
+				                           (pc == 0xd16cu || pc == 0xdb34u) &&
+				                           descriptor.dwords[1].Resolve() == Value(0x00fff000u);
 				const auto* enabled = std::getenv("KYTY_GTAVI_SAMPLER_TEST");
-				if (enabled != nullptr && std::string_view(enabled) == "1") {
+				if ((first_shader || second_shader) && enabled != nullptr &&
+				    std::string_view(enabled) == "1") {
 					descriptor.dwords[0] = Value(0u);
 					descriptor.dwords[1] = Value(0x00fff000u);
 					std::printf("GTA VI: recovered initialized sampler at shader PC 0x%08x\n", pc);
