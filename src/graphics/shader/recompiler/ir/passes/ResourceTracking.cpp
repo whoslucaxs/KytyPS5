@@ -901,8 +901,8 @@ private:
 				if (enabled != nullptr && std::string_view(enabled) == "1") {
 					descriptor.dwords[0] = Value(0u);
 					descriptor.dwords[1] = Value(0x00fff000u);
-					Log::WriteToConsoleAndLog(fmt::format(
-					    "GTA VI: recovered initialized sampler at shader PC 0x{:08x}\n", pc));
+					std::printf("GTA VI: recovered initialized sampler at shader PC 0x%08x\n", pc);
+					std::fflush(stdout);
 				}
 			}
 			const auto dword0 = descriptor.dwords[0].Resolve();
