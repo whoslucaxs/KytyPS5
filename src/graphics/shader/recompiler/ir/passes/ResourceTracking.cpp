@@ -15,6 +15,7 @@
 #include <numeric>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -888,6 +889,21 @@ private:
 				const auto value = base_reg != UINT32_MAX
 				    ? NativeDescriptorSource(handle.Arg(i), base_reg + i, pc) : handle.Arg(i);
 				descriptor.dwords[i] = LowerDescriptorValue(value, use, values);
+			}
+			// #2557 traced these two sampler uses to the initialization before a scalar spill.
+			// Match the shader and surviving descriptor words before trying the recovered values.
+			if (sampler && m_program.stage == ShaderType::Compute &&
+			    m_program.shader_hash == 0xd1b59da44e635f9dull &&
+			    (pc == 0xb7fcu || pc == 0xc1d4u) &&
+			    descriptor.dwords[2].Resolve() == Value(0x0a500000u) &&
+			    descriptor.dwords[3].Resolve() == Value(0u)) {
+				const auto* enabled = std::getenv("KYTY_GTAVI_SAMPLER_TEST");
+				if (enabled != nullptr && std::string_view(enabled) == "1") {
+					descriptor.dwords[0] = Value(0u);
+					descriptor.dwords[1] = Value(0x00fff000u);
+					Log::WriteToConsoleAndLog(fmt::format(
+					    "GTA VI: recovered initialized sampler at shader PC 0x{:08x}\n", pc));
+				}
 			}
 			const auto dword0 = descriptor.dwords[0].Resolve();
 			if (sampler && dword0.IsImmediate() && dword0.GetType() == Type::U32 &&
