@@ -81,7 +81,7 @@ jobs:
           cmake --version
           ninja --version
           clang-cl --version
-          glslangValidator --version
+          glslang --version
           echo Qt6_DIR=%Qt6_DIR%
 
       - name: Configure
