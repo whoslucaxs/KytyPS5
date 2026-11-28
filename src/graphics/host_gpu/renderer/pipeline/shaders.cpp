@@ -19,10 +19,21 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cstdlib>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace Libs::Graphics {
+
+static vk::PipelineCreateFlags PipelineOptimizationFlags() {
+	static const bool disable_optimization = [] {
+		const char* value = std::getenv("KYTY_VULKAN_PIPELINE_NO_OPT");
+		return value != nullptr && std::string_view(value) == "1";
+	}();
+	return disable_optimization ? vk::PipelineCreateFlagBits::eDisableOptimization
+	                            : vk::PipelineCreateFlags {};
+}
 
 static vk::BlendFactor GetBlendFactor(uint32_t factor) {
 	switch (static_cast<Prospero::BlendFactor>(factor)) {
@@ -395,6 +406,7 @@ void CreatePipelineInternal(GraphicContext& graphics, PipelineCache::Pipeline& p
 	rendering_info.pColorAttachmentFormats = rendering.color_formats.data();
 	rendering_info.depthAttachmentFormat   = rendering.depth_format;
 	rendering_info.stencilAttachmentFormat = rendering.stencil_format;
+	pipeline_info.flags                    = PipelineOptimizationFlags();
 	pipeline_info.pNext                    = &rendering_info;
 	pipeline_info.stageCount               = shader_stage_count;
 	pipeline_info.pStages                  = shader_stages;
@@ -412,8 +424,11 @@ void CreatePipelineInternal(GraphicContext& graphics, PipelineCache::Pipeline& p
 	pipeline_info.pDynamicState       = &dynamic_state;
 	pipeline_info.layout              = pipeline.pipeline_layout;
 
-	const auto result = graphics.device.createGraphicsPipelines(driver_cache, 1, &pipeline_info,
-	                                                            nullptr, &pipeline.pipeline);
+	const auto result = [&] {
+		KYTY_PROFILER_BLOCK("vkCreateGraphicsPipelines");
+		return graphics.device.createGraphicsPipelines(driver_cache, 1, &pipeline_info,
+		                                               nullptr, &pipeline.pipeline);
+	}();
 	EXIT_NOT_IMPLEMENTED(result != vk::Result::eSuccess);
 
 	graphics.device.destroyShaderModule(tess_control_shader_module, nullptr);
@@ -442,14 +457,17 @@ void CreatePipelineInternal(GraphicContext& graphics, PipelineCache::Pipeline& p
 	CreateLayouts(graphics, pipeline, descriptor_bindings);
 
 	vk::ComputePipelineCreateInfo info {};
+	info.flags = PipelineOptimizationFlags();
 	if (module.info.info.uses_gds) {
-		info.flags = vk::PipelineCreateFlagBits::eDispatchBase;
+		info.flags |= vk::PipelineCreateFlagBits::eDispatchBase;
 	}
 	info.stage  = comp_shader_stage_info;
 	info.layout = pipeline.pipeline_layout;
 
-	const auto result =
-	    graphics.device.createComputePipelines(driver_cache, 1, &info, nullptr, &pipeline.pipeline);
+	const auto result = [&] {
+		KYTY_PROFILER_BLOCK("vkCreateComputePipelines");
+		return graphics.device.createComputePipelines(driver_cache, 1, &info, nullptr, &pipeline.pipeline);
+	}();
 	EXIT_NOT_IMPLEMENTED(result != vk::Result::eSuccess);
 }
 
