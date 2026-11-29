@@ -7,6 +7,7 @@
 #include "graphics/host_gpu/renderer/masterSemaphore.h"
 #include "graphics/host_gpu/renderer/render.h"
 
+#include <array>
 #include <condition_variable>
 #include <mutex>
 #include <queue>
@@ -51,6 +52,10 @@ public:
 	[[nodiscard]] RenderContext&   Context() const noexcept { return m_context; }
 	[[nodiscard]] GraphicContext&  Graphics() const noexcept { return m_graphics; }
 
+	static bool GpuWorkTraceEnabled();
+	void RecordGpuWork(const char* kind, const std::array<uint64_t, 4>& hashes,
+	                   std::array<uint32_t, 3> dimensions);
+
 private:
 	class CommandPool {
 	public:
@@ -84,6 +89,17 @@ private:
 	void PriorityOperationsThread(std::stop_token stop);
 	void QueueOperation(Common::UniqueFunction<void>&& operation, bool priority);
 	void RunOperation(Common::UniqueFunction<void>&& operation);
+
+	struct GpuWork {
+		uint64_t tick = 0;
+		const char* kind = nullptr;
+		std::array<uint64_t, 4> hashes {};
+		std::array<uint32_t, 3> dimensions {};
+	};
+	void DumpRecentGpuWork(const char* scheduler);
+	std::mutex m_gpu_work_mutex;
+	std::array<GpuWork, 64> m_gpu_work {};
+	size_t m_gpu_work_next = 0;
 
 	MasterSemaphore              m_master;
 	RenderContext&               m_context;

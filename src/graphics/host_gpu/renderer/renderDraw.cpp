@@ -1223,6 +1223,18 @@ void RenderExecutor::ExecutePreparedDraw(CommandBuffer& buffer, const DrawCallIn
 		                       emit.indirect.count, emit.indirect.stride);
 	}
 	occlusion_queries.End(vk_buffer, occlusion_query);
+	if (CommandScheduler::GpuWorkTraceEnabled()) {
+		std::array<uint64_t, 4> hashes {};
+		for (size_t i = 0; i < vertex_stages.size(); ++i) {
+			hashes[i] = vertex_stages[i].stage.module->info.shader_hash;
+		}
+		if (state.ps_active) {
+			hashes[3] = state.ps_input_info.stage.module->info.shader_hash;
+		}
+		m_context.GetCommandScheduler().RecordGpuWork(
+		    args_buffer.first == nullptr ? "draw" : "draw_indirect", hashes,
+		    {draw.index_count, draw.instance_count, emit.indirect.count});
+	}
 	Common::DebugCounters::Add(Common::DebugCounters::Counter::Draws);
 	Common::DebugCounters::Add(Common::DebugCounters::Counter::DrawInstances, draw.instance_count);
 

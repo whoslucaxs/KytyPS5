@@ -4569,11 +4569,11 @@ private:
 		    image_info.resource_class == ImageResourceClass::None) {
 			Fail(flags.pc, "image operation has invalid resource kind");
 		}
-		const char* atomic_site = op == ValueOpcode::ImageAtomicOr32 &&
-		                              m_program.stage == ShaderType::Compute && memory.resource == 0u &&
-		                              memory.dmask == 1u && !inst.HasUses()
+		const auto* atomic_site = image_info.access == ImageAccess::Atomic &&
+		                                  m_program.stage == ShaderType::Compute
 		    ? std::getenv("KYTY_GTAVI_R8_ATOMIC_SITE") : nullptr;
-		if (atomic_site != nullptr &&
+		if (atomic_site != nullptr && op == ValueOpcode::ImageAtomicOr32 &&
+		    memory.dmask == 1u && !inst.HasUses() &&
 		    atomic_site == fmt::format("{:016x}:{:08x}", m_program.shader_hash, flags.pc)) {
 			// Diagnostic reproduction of the #2557 experiment. Omitting it also omits its write.
 			std::printf("GTA VI: omitting ImageAtomicOr32 for test at %s\n", atomic_site);
@@ -4591,8 +4591,12 @@ private:
 		}
 		resource = AddImage(source, memory, op, flags.pc);
 		if (atomic_site != nullptr && std::string_view(atomic_site) == "trace") {
-			std::printf("GTA VI: candidate ImageAtomicOr32 shader=%016llx pc=%08x resource=%u source=%u (unused result)\n",
-			            static_cast<unsigned long long>(m_program.shader_hash), flags.pc, resource, source);
+			const auto opcode = ValueOpcodeName(op);
+			std::printf("GTA VI: atomic shader=%016llx pc=%08x opcode=%.*s resource=%u source=%u "
+			            "sreg=%u dmask=%x result_used=%u\n",
+			            static_cast<unsigned long long>(m_program.shader_hash), flags.pc,
+			            static_cast<int>(opcode.size()), opcode.data(), resource, source,
+			            memory.resource * 4u, memory.dmask, static_cast<unsigned>(inst.HasUses()));
 			std::fflush(stdout);
 		}
 		if (resource == UINT32_MAX) {

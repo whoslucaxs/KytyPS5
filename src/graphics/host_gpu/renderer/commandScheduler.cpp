@@ -3,9 +3,13 @@
 #include "common/assert.h"
 #include "common/debugCounters.h"
 #include "graphics/host_gpu/graphicContext.h"
+#include "graphics/host_gpu/renderer/renderContext.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <optional>
+#include <string_view>
 
 namespace Libs::Graphics {
 
@@ -300,6 +304,37 @@ CommandBuffer& CommandScheduler::BeginCommand() {
 	return m_command;
 }
 
+bool CommandScheduler::GpuWorkTraceEnabled() {
+	static const bool enabled = [] {
+		const char* value = std::getenv("KYTY_GPU_WORK_TRACE");
+		return value != nullptr && std::string_view(value) == "1";
+	}();
+	return enabled;
+}
+
+void CommandScheduler::RecordGpuWork(const char* kind, const std::array<uint64_t, 4>& hashes,
+                                     std::array<uint32_t, 3> dimensions) {
+	std::scoped_lock lock(m_gpu_work_mutex);
+	m_gpu_work[m_gpu_work_next] = {CurrentTick(), kind, hashes, dimensions};
+	m_gpu_work_next = (m_gpu_work_next + 1) % m_gpu_work.size();
+}
+
+void CommandScheduler::DumpRecentGpuWork(const char* scheduler) {
+	std::scoped_lock lock(m_gpu_work_mutex);
+	std::fprintf(stderr, "Recent GPU work (%s, last observed completed tick=%" PRIu64 "):\n",
+	             scheduler, m_master.KnownGpuTick());
+	for (size_t i = 0; i < m_gpu_work.size(); ++i) {
+		const auto& work = m_gpu_work[(m_gpu_work_next + i) % m_gpu_work.size()];
+		if (work.kind == nullptr) continue;
+		std::fprintf(stderr,
+		             "  tick=%" PRIu64 " %s shaders=%016" PRIx64 ",%016" PRIx64 ",%016" PRIx64
+		             ",%016" PRIx64 " args=%u,%u,%u\n",
+		             work.tick, work.kind, work.hashes[0], work.hashes[1], work.hashes[2],
+		             work.hashes[3], work.dimensions[0], work.dimensions[1], work.dimensions[2]);
+	}
+	std::fflush(stderr);
+}
+
 uint64_t CommandScheduler::Submit(SubmitInfo submit) {
 	EXIT_IF(m_command.IsInvalid());
 
@@ -336,6 +371,13 @@ uint64_t CommandScheduler::Submit(SubmitInfo submit) {
 	Common::DebugCounters::Add(Common::DebugCounters::Counter::QueueSubmits);
 
 	if (result != vk::Result::eSuccess) {
+		if (result == vk::Result::eErrorDeviceLost && GpuWorkTraceEnabled()) {
+			auto& render_scheduler = m_context.GetCommandScheduler();
+			if (&render_scheduler != this) {
+				render_scheduler.DumpRecentGpuWork("renderer");
+			}
+			DumpRecentGpuWork("failed submit scheduler");
+		}
 		EXIT("vkQueueSubmit failed: %s, tick=%" PRIu64 "\n", vk::to_string(result).c_str(), tick);
 	}
 
