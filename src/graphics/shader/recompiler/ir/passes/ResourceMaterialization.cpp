@@ -1097,9 +1097,14 @@ static bool BuildResourceSpecialization(const ResourcePlan& program, ResourceSna
 		const auto format =
 		    static_cast<Prospero::BufferFormat>((descriptor.dwords[1] >> 20u) & 0x1ffu);
 		if (base.atomic && !IsSupportedAtomicImageFormat(format, base.atomic64)) {
-			return SpecializationFail(
-			    fmt::format("atomic image descriptor {} uses unsupported format {}", i,
-			                static_cast<uint32_t>(format)));
+			return SpecializationFail(fmt::format(
+			    "atomic image descriptor {} uses unsupported format {}: shader={:016x} "
+			    "root={} source={} first_use_pc={:08x} atomic64={} "
+			    "words={:08x},{:08x},{:08x},{:08x},{:08x},{:08x},{:08x},{:08x}",
+			    i, static_cast<uint32_t>(format), program.shader_hash, base_index, base.source,
+			    base.first_use_pc, base.atomic64, descriptor.dwords[0], descriptor.dwords[1],
+			    descriptor.dwords[2], descriptor.dwords[3], descriptor.dwords[4], descriptor.dwords[5],
+			    descriptor.dwords[6], descriptor.dwords[7]));
 		}
 		const bool storage      = base.resource_class == ImageResourceClass::Storage;
 		image.fmask             = Prospero::IsFmaskTextureFormat(format);

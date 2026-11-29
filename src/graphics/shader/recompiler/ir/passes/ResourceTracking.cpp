@@ -4569,6 +4569,18 @@ private:
 		    image_info.resource_class == ImageResourceClass::None) {
 			Fail(flags.pc, "image operation has invalid resource kind");
 		}
+		const char* atomic_site = op == ValueOpcode::ImageAtomicOr32 &&
+		                              m_program.stage == ShaderType::Compute && memory.resource == 0u &&
+		                              memory.dmask == 1u && !inst.HasUses()
+		    ? std::getenv("KYTY_GTAVI_R8_ATOMIC_SITE") : nullptr;
+		if (atomic_site != nullptr &&
+		    atomic_site == fmt::format("{:016x}:{:08x}", m_program.shader_hash, flags.pc)) {
+			// Diagnostic reproduction of the #2557 experiment. Omitting it also omits its write.
+			std::printf("GTA VI: omitting ImageAtomicOr32 for test at %s\n", atomic_site);
+			std::fflush(stdout);
+			inst.Invalidate();
+			return;
+		}
 		handle               = inst.Arg(0).Resolve().TryInstruction();
 		const auto* indirect = handle != nullptr ? FindIndirectDescriptor(*handle) : nullptr;
 		if (indirect != nullptr) {
@@ -4578,6 +4590,11 @@ private:
 			          memory.resource * 4u, handle, source);
 		}
 		resource = AddImage(source, memory, op, flags.pc);
+		if (atomic_site != nullptr && std::string_view(atomic_site) == "trace") {
+			std::printf("GTA VI: candidate ImageAtomicOr32 shader=%016llx pc=%08x resource=%u source=%u (unused result)\n",
+			            static_cast<unsigned long long>(m_program.shader_hash), flags.pc, resource, source);
+			std::fflush(stdout);
+		}
 		if (resource == UINT32_MAX) {
 			Fail(flags.pc, "image resource limit exceeded");
 		}
