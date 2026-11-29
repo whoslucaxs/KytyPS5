@@ -190,9 +190,6 @@ struct ImageResource {
 	return format == Prospero::BufferFormat::k8UInt ? 8u : 0u;
 }
 
-// Lock words for emulated image atomics follow the fault bitmap; any two texels may share one.
-inline constexpr uint32_t ImageAtomicLockWords = 4096u;
-
 [[nodiscard]] constexpr Prospero::BufferFormat
 RawSignedStorageFormat(const ImageResource& image, Prospero::BufferFormat format) {
 	if (image.resource_class != ImageResourceClass::Storage || !image.written || image.read || image.atomic)
