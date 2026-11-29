@@ -18,6 +18,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <queue>
@@ -206,7 +207,10 @@ public:
 
 	Pipeline& GetGraphicsPipeline(const CommandBuffer& command, const DrawRenderState& state,
 	                              const DrawTargets& targets);
-	Pipeline& GetComputePipeline(const ShaderComputeInputInfo& input_info);
+	// When compilation is supplied, finish its job before reading the returned pipeline.
+	Pipeline& GetComputePipeline(const ShaderComputeInputInfo& input_info,
+	                             std::future<void>*           compilation = nullptr);
+	void FinishComputePipeline(std::future<void>& compilation);
 
 private:
 	friend struct PipelineCacheTestAccess;
