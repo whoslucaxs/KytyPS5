@@ -896,11 +896,11 @@ uint32_t EmitEmulatedImageAtomic(ValueEmitContext& ctx, const IR::Inst& inst,
 		              Binary(state, spv::OpIMul, u32, AddressU32(ctx, mem, address, component),
 		                     ConstantU32(state, factors[component - 1u])));
 	}
-	static_assert(std::has_single_bit(IR::ImageAtomicLockWords));
+	static_assert(std::has_single_bit(BufferCache::IMAGE_ATOMIC_LOCK_WORDS));
 	const auto word = Binary(
 	    state, spv::OpIAdd, u32,
 	    Binary(state, spv::OpShiftRightLogical, u32, hash,
-	           ConstantU32(state, 32u - std::countr_zero(IR::ImageAtomicLockWords))),
+	           ConstantU32(state, 32u - std::countr_zero(BufferCache::IMAGE_ATOMIC_LOCK_WORDS))),
 	    ConstantU32(state, static_cast<uint32_t>(BufferCache::IMAGE_ATOMIC_LOCK_DWORD)));
 	const auto lock = state.builder.AllocateId();
 	state.builder.AddFunction(spv::OpAccessChain, TypeStorageBufferElementPointer(state), lock,
