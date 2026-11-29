@@ -52,9 +52,18 @@ public:
 	[[nodiscard]] RenderContext&   Context() const noexcept { return m_context; }
 	[[nodiscard]] GraphicContext&  Graphics() const noexcept { return m_graphics; }
 
+	struct DrawWork {
+		uint64_t indirect_address = 0;
+		uint64_t buffer_offset = 0;
+		uint64_t buffer_size = 0;
+		uint32_t indirect_stride = 0;
+		uint32_t pixel_wave_size = 0;
+		bool indexed = false;
+	};
+
 	static bool GpuWorkTraceEnabled();
 	void RecordGpuWork(const char* kind, const std::array<uint64_t, 4>& hashes,
-	                   std::array<uint32_t, 3> dimensions);
+	                   std::array<uint32_t, 3> dimensions, const DrawWork* draw = nullptr);
 
 private:
 	class CommandPool {
@@ -95,6 +104,7 @@ private:
 		const char* kind = nullptr;
 		std::array<uint64_t, 4> hashes {};
 		std::array<uint32_t, 3> dimensions {};
+		DrawWork draw {};
 	};
 	void DumpRecentGpuWork(const char* scheduler);
 	std::mutex m_gpu_work_mutex;
