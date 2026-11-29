@@ -20,6 +20,8 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
+#include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
@@ -28,6 +30,58 @@
 #include <vector>
 
 namespace Libs::Graphics {
+
+static std::chrono::steady_clock::time_point PipelineTraceStart() {
+	static const auto start = std::chrono::steady_clock::now();
+	return start;
+}
+
+static vk::Result CreateMeasuredPipeline(const auto& info, const char* kind,
+                                         uint64_t shader_hash, uint64_t fragment_hash,
+                                         const auto& create) {
+	static const bool trace = [] {
+		const char* value = std::getenv("KYTY_PIPELINE_TRACE");
+		return value != nullptr && std::string_view(value) == "1";
+	}();
+	if (!trace) {
+		const Common::ScopedPipelineCompilation compiling;
+		return create(info);
+	}
+
+	vk::PipelineCreationFeedback feedback {};
+	vk::PipelineCreationFeedbackCreateInfo feedback_info {};
+	feedback_info.pNext = info.pNext;
+	feedback_info.pPipelineCreationFeedback = &feedback;
+	auto measured_info = info;
+	measured_info.pNext = &feedback_info;
+
+	using Clock = std::chrono::steady_clock;
+	const auto trace_start = PipelineTraceStart();
+	const auto start = Clock::now();
+	const auto result = [&] {
+		const Common::ScopedPipelineCompilation compiling;
+		return create(measured_info);
+	}();
+	const auto end = Clock::now();
+	const auto elapsed = end - start;
+	if (elapsed >= std::chrono::milliseconds {100} || result != vk::Result::eSuccess) {
+		using namespace std::chrono;
+		std::fprintf(stderr,
+		             "Pipeline trace: kind=%s shader=%016" PRIx64 " fragment=%016" PRIx64
+		             " end_ms=%" PRId64 " wall_ms=%" PRId64 " driver_ns=%" PRIu64
+		             " feedback_valid=%u app_cache_hit=%u result=%d\n",
+		             kind, shader_hash, fragment_hash,
+		             static_cast<int64_t>(duration_cast<milliseconds>(end - trace_start).count()),
+		             static_cast<int64_t>(duration_cast<milliseconds>(elapsed).count()),
+		             feedback.duration,
+		             (feedback.flags & vk::PipelineCreationFeedbackFlagBits::eValid) ? 1u : 0u,
+		             (feedback.flags & vk::PipelineCreationFeedbackFlagBits::eApplicationPipelineCacheHit)
+		                 ? 1u : 0u,
+		             static_cast<int>(result));
+		std::fflush(stderr);
+	}
+	return result;
+}
 
 static vk::PipelineCreateFlags PipelineOptimizationFlags() {
 	static const bool disable_optimization = [] {
@@ -457,9 +511,12 @@ void CreatePipelineInternal(GraphicContext& graphics, PipelineCache::Pipeline& p
 
 	const auto result = [&] {
 		KYTY_PROFILER_BLOCK("vkCreateGraphicsPipelines");
-		const Common::ScopedPipelineCompilation compiling;
-		return graphics.device.createGraphicsPipelines(driver_cache, 1, &pipeline_info,
-		                                               nullptr, &pipeline.pipeline);
+		return CreateMeasuredPipeline(pipeline_info, "graphics", vertex.info.shader_hash,
+		                              pixel != nullptr ? pixel->info.shader_hash : 0,
+		                              [&](const auto& create_info) {
+			                              return graphics.device.createGraphicsPipelines(
+			                                  driver_cache, 1, &create_info, nullptr, &pipeline.pipeline);
+		                              });
 	}();
 	EXIT_NOT_IMPLEMENTED(result != vk::Result::eSuccess);
 
@@ -498,8 +555,11 @@ void CreatePipelineInternal(GraphicContext& graphics, PipelineCache::Pipeline& p
 
 	const auto result = [&] {
 		KYTY_PROFILER_BLOCK("vkCreateComputePipelines");
-		const Common::ScopedPipelineCompilation compiling;
-		return graphics.device.createComputePipelines(driver_cache, 1, &info, nullptr, &pipeline.pipeline);
+		return CreateMeasuredPipeline(info, "compute", module.info.shader_hash, 0,
+		                              [&](const auto& create_info) {
+			                              return graphics.device.createComputePipelines(
+			                                  driver_cache, 1, &create_info, nullptr, &pipeline.pipeline);
+		                              });
 	}();
 	EXIT_NOT_IMPLEMENTED(result != vk::Result::eSuccess);
 }
