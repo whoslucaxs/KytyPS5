@@ -20,7 +20,9 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cstdio>
 #include <cstdlib>
+#include <mutex>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -34,6 +36,23 @@ static vk::PipelineCreateFlags PipelineOptimizationFlags() {
 	}();
 	return disable_optimization ? vk::PipelineCreateFlagBits::eDisableOptimization
 	                            : vk::PipelineCreateFlags {};
+}
+
+static bool TestFragmentWave32(const GraphicContext& graphics) {
+	static const bool enabled = [] {
+		const char* value = std::getenv("KYTY_GTAVI_FRAGMENT_WAVE32");
+		return value != nullptr && std::string_view(value) == "1";
+	}();
+	if (!enabled || !graphics.compute_subgroup_size_control_enabled ||
+	    graphics.min_subgroup_size > 32u || graphics.max_subgroup_size < 32u) {
+		return false;
+	}
+	vk::StructureChain<vk::PhysicalDeviceProperties2, vk::PhysicalDeviceSubgroupSizeControlProperties>
+	    properties;
+	graphics.physical_device.getProperties2(&properties.get<vk::PhysicalDeviceProperties2>());
+	return static_cast<bool>(
+	    properties.get<vk::PhysicalDeviceSubgroupSizeControlProperties>().requiredSubgroupSizeStages &
+	    vk::ShaderStageFlagBits::eFragment);
 }
 
 static vk::BlendFactor GetBlendFactor(uint32_t factor) {
@@ -238,12 +257,23 @@ void CreatePipelineInternal(GraphicContext& graphics, PipelineCache::Pipeline& p
 	}
 
 	vk::PipelineShaderStageCreateInfo shader_stages[4] {};
+	const vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo fragment_wave32 {
+	    .requiredSubgroupSize = 32u};
 	uint32_t                          shader_stage_count = 0;
 	for (const auto* stage: stages) {
 		if (stage != nullptr) {
-			shader_stages[shader_stage_count++] = {.stage  = NativeShaderStage(stage->info.stage),
-			                                       .module = stage->module,
-			                                       .pName  = "main"};
+			auto& info = shader_stages[shader_stage_count++];
+			info = {.stage  = NativeShaderStage(stage->info.stage),
+			        .module = stage->module,
+			        .pName  = "main"};
+			if (stage == pixel && stage->info.wave_size == 32u && TestFragmentWave32(graphics)) {
+				info.pNext = &fragment_wave32;
+				static std::once_flag logged;
+				std::call_once(logged, [] {
+					std::fputs("GTA VI test: requesting Vulkan fragment subgroup size 32\n", stderr);
+					std::fflush(stderr);
+				});
+			}
 		}
 	}
 	if (task_module) {
