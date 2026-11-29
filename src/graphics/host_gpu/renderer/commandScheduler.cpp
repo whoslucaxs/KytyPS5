@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace Libs::Graphics {
@@ -313,24 +314,37 @@ bool CommandScheduler::GpuWorkTraceEnabled() {
 }
 
 void CommandScheduler::RecordGpuWork(const char* kind, const std::array<uint64_t, 4>& hashes,
-                                     std::array<uint32_t, 3> dimensions) {
+                                     std::array<uint32_t, 3> dimensions, const DrawWork* draw) {
 	std::scoped_lock lock(m_gpu_work_mutex);
-	m_gpu_work[m_gpu_work_next] = {CurrentTick(), kind, hashes, dimensions};
+	m_gpu_work[m_gpu_work_next] = {CurrentTick(), kind, hashes, dimensions, draw != nullptr ? *draw : DrawWork {}};
 	m_gpu_work_next = (m_gpu_work_next + 1) % m_gpu_work.size();
 }
 
 void CommandScheduler::DumpRecentGpuWork(const char* scheduler) {
 	std::scoped_lock lock(m_gpu_work_mutex);
-	std::fprintf(stderr, "Recent GPU work (%s, last observed completed tick=%" PRIu64 "):\n",
-	             scheduler, m_master.KnownGpuTick());
+	const auto completed_tick = m_master.KnownGpuTick();
+	std::fprintf(stderr,
+	             "Recent GPU work (%s, completed tick=%s, host subgroup default=%u min=%u max=%u):\n",
+	             scheduler, completed_tick < CurrentTick() ? std::to_string(completed_tick).c_str()
+	                                                       : "unknown",
+	             m_graphics.subgroup_size, m_graphics.min_subgroup_size, m_graphics.max_subgroup_size);
 	for (size_t i = 0; i < m_gpu_work.size(); ++i) {
 		const auto& work = m_gpu_work[(m_gpu_work_next + i) % m_gpu_work.size()];
 		if (work.kind == nullptr) continue;
 		std::fprintf(stderr,
 		             "  tick=%" PRIu64 " %s shaders=%016" PRIx64 ",%016" PRIx64 ",%016" PRIx64
-		             ",%016" PRIx64 " args=%u,%u,%u\n",
+		             ",%016" PRIx64 " args=%u,%u,%u",
 		             work.tick, work.kind, work.hashes[0], work.hashes[1], work.hashes[2],
 		             work.hashes[3], work.dimensions[0], work.dimensions[1], work.dimensions[2]);
+		if (work.draw.indirect_address != 0) {
+			const auto& draw = work.draw;
+			std::fprintf(stderr,
+			             " indirect_guest_va=%016" PRIx64 " vk_offset=%" PRIu64
+			             " buffer_size=%" PRIu64 " stride=%u indexed=%u pixel_guest_wave=%u",
+			             draw.indirect_address, draw.buffer_offset, draw.buffer_size,
+			             draw.indirect_stride, static_cast<unsigned>(draw.indexed), draw.pixel_wave_size);
+		}
+		std::fputc('\n', stderr);
 	}
 	std::fflush(stderr);
 }

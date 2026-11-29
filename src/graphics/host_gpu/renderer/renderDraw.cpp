@@ -1231,9 +1231,17 @@ void RenderExecutor::ExecutePreparedDraw(CommandBuffer& buffer, const DrawCallIn
 		if (state.ps_active) {
 			hashes[3] = state.ps_input_info.stage.module->info.shader_hash;
 		}
+		const CommandScheduler::DrawWork trace {
+		    .indirect_address = emit.indirect.address,
+		    .buffer_offset = args_buffer.second,
+		    .buffer_size = args_buffer.first != nullptr ? args_buffer.first->Size() : 0u,
+		    .indirect_stride = emit.indirect.stride,
+		    .pixel_wave_size = state.ps_active ? state.ps_input_info.stage.module->info.wave_size : 0u,
+		    .indexed = draw.indexed,
+		};
 		m_context.GetCommandScheduler().RecordGpuWork(
 		    args_buffer.first == nullptr ? "draw" : "draw_indirect", hashes,
-		    {draw.index_count, draw.instance_count, emit.indirect.count});
+		    {draw.index_count, draw.instance_count, emit.indirect.count}, &trace);
 	}
 	Common::DebugCounters::Add(Common::DebugCounters::Counter::Draws);
 	Common::DebugCounters::Add(Common::DebugCounters::Counter::DrawInstances, draw.instance_count);
