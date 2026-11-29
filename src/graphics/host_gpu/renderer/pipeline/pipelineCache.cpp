@@ -28,12 +28,14 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fmt/format.h>
 #include <limits>
 #include <ranges>
 #include <span>
 #include <spirv-tools/libspirv.hpp>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <xxhash.h>
@@ -1017,7 +1019,8 @@ PipelineCache::Pipeline& PipelineCache::GetGraphicsPipeline(const CommandBuffer&
 	return pipeline;
 }
 
-PipelineCache::Pipeline& PipelineCache::GetComputePipeline(const ShaderComputeInputInfo& input_info) {
+PipelineCache::Pipeline& PipelineCache::GetComputePipeline(const ShaderComputeInputInfo& input_info,
+                                                           std::future<void>* compilation) {
 	KYTY_PROFILER_BLOCK("PipelineCache::CreatePipeline(Compute)", profiler::colors::RedA100);
 
 	const auto& module = *input_info.stage.module;
@@ -1032,14 +1035,30 @@ PipelineCache::Pipeline& PipelineCache::GetComputePipeline(const ShaderComputeIn
 		ShaderDbgDumpInputInfo(input_info);
 	}
 
-	{
+	const auto compile = [this, &pipeline, &module] {
 		Common::DebugCounters::ScopedTimer timer(Common::DebugCounters::Counter::PipelinesCreated,
 		                                         Common::DebugCounters::Counter::PipelineCreateNs,
 		                                         Common::DebugCounters::Peak::PipelineCreateNs);
 		CreatePipelineInternal(m_graphics, pipeline, module, m_driver_cache);
+	};
+	static const bool overlap_bindings = [] {
+		const char* value = std::getenv("KYTY_COMPUTE_PIPELINE_OVERLAP");
+		return value != nullptr && std::string_view(value) == "1";
+	}();
+	if (overlap_bindings && compilation != nullptr) {
+		*compilation = std::async(std::launch::async, compile);
+		return pipeline;
 	}
+	compile();
 	CheckpointDriverCache();
 
 	return pipeline;
+}
+
+void PipelineCache::FinishComputePipeline(std::future<void>& compilation) {
+	if (compilation.valid()) {
+		compilation.get();
+		CheckpointDriverCache();
+	}
 }
 } // namespace Libs::Graphics
