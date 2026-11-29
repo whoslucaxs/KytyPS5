@@ -2,7 +2,7 @@ name: Build and Release KytyPS5
 
 on:
   push:
-    branches: [ ci/windows-pr-2501 ]
+    branches: [ ci/windows-pr-2501, ci/windows-fragment-wave32 ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
