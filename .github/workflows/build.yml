@@ -129,3 +129,9 @@ jobs:
           path: _Build/windows/install/**
           if-no-files-found: error
 
+      - name: Upload readback test for the local Vulkan device
+        uses: actions/upload-artifact@v4
+        with:
+          name: KytyPS5-readback-test
+          path: _Build/windows/**/shader_recompiler_compute_tests.exe
+          if-no-files-found: error
