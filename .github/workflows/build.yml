@@ -1,6 +1,7 @@
 name: Build and Release KytyPS5
 
 on:
+  workflow_dispatch:
   push:
     branches: [ ci/windows-pr-2501, ci/windows-fragment-wave32 ]
 
