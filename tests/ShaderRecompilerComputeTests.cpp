@@ -2267,7 +2267,8 @@ u32 EncodeD16AsD32(uint16_t value) {
 
 class VulkanHarness {
 public:
-  VulkanHarness() { Init(); }
+  enum class Workload { ShaderDispatch, BufferCopies };
+  explicit VulkanHarness(Workload workload = Workload::ShaderDispatch) { Init(workload); }
   ~VulkanHarness() { Destroy(); }
   // Host float min/max is used on AMD GPUs, as in Kyty.
   [[nodiscard]] bool SupportsNativeFloatMinMax() const {
@@ -25128,7 +25129,7 @@ private:
     m_renderer = std::make_unique<RenderContext>(m_runtime_context);
   }
 
-  void Init() {
+  void Init(Workload workload) {
     static vk::detail::DynamicLoader loader;
     const auto get_instance_proc_addr =
         loader.getProcAddress<PFN_vkGetInstanceProcAddr>(
@@ -25267,7 +25268,9 @@ private:
     Require("VulkanHarness", "dispatch",
             available_robustness2.robustBufferAccess2 == true &&
                 available_pipeline_robustness.pipelineRobustness == true &&
-                robustness2_properties.robustStorageBufferAccessSizeAlignment == 1u,
+                // Buffer-copy tests issue aligned transfers and do not dispatch guest shaders.
+                (workload == Workload::BufferCopies ||
+                 robustness2_properties.robustStorageBufferAccessSizeAlignment == 1u),
             "byte-granular per-pipeline robustBufferAccess2 is not supported");
     Require("VulkanHarness", "dispatch",
             available_features.shaderStorageImageWriteWithoutFormat == true,
@@ -59780,7 +59783,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (argc == 2 && std::strcmp(argv[1], "--buffer-cache-detached-only") == 0) {
-    VulkanHarness vulkan;
+    VulkanHarness vulkan(VulkanHarness::Workload::BufferCopies);
     vulkan.CheckSchedulerDetachedSubmission();
     vulkan.CheckBufferCacheDetachedDownload();
     vulkan.CheckBufferCacheDetachedSubmit();
